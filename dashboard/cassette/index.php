@@ -91,7 +91,7 @@
                 <button id="folders-tab" type="button">Folders</button>
                 <button id="artists-tab" type="button">Artists</button>
                 <button id="albums-tab" type="button">Albums</button>
-                <button>Songs</button>
+                <button id="songs-tab" type="button">Songs</button>
             </nav>
         </div>
         <div id="music-browser" class="music-browser">

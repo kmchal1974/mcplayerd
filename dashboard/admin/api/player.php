@@ -30,6 +30,7 @@ switch ($action) {
     case "list_artists":
     case "list_albums":
     case "list_all_albums":
+    case "list_all_songs":
     case "list_tracks":
     case "list_compilation_tracks":
     case "list_directory":
@@ -202,6 +203,15 @@ switch ($action) {
                 "success" => true,
                 "action" => $action,
                 "albums" => $mcplayerResponse['albums'] ?? []
+            ]);
+            exit;
+        }
+
+        if ($action === "list_all_songs") {
+            echo json_encode([
+                "success" => true,
+                "action" => $action,
+                "songs" => $mcplayerResponse['songs'] ?? []
             ]);
             exit;
         }

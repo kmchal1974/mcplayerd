@@ -336,6 +336,33 @@ class McPlayerMPDClient:
 
         return albums
 
+    def list_all_songs(self) -> list[dict]:
+        """Return all songs in the MPD music library."""
+        songs = []
+
+        for track in self.client.listallinfo():
+            path = track.get("file", "")
+
+            if not path:
+                continue
+
+            songs.append({
+                "file": path,
+                "title": track.get("title") or path.rsplit("/", 1)[-1],
+                "artist": track.get("artist") or "Unknown Artist",
+                "album": track.get("album") or "Unknown Album",
+            })
+
+        songs.sort(
+            key=lambda song: (
+                song["title"].lower(),
+                song["artist"].lower(),
+                song["album"].lower(),
+            )
+        )
+
+        return songs
+
     def list_album_tracks(
         self,
         album_artist: str,

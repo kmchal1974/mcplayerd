@@ -139,6 +139,7 @@ const artistsTab = document.getElementById("artists-tab");
 const foldersTab = document.getElementById("folders-tab");
 const musicBrowser = document.getElementById("music-browser");
 const albumsTab = document.getElementById("albums-tab");
+const songsTab = document.getElementById("songs-tab");
 
 async function loadArtists() {
     if (!musicBrowser) return;
@@ -485,6 +486,163 @@ async function loadAlbums(artist) {
         artistsTab.addEventListener("click", loadArtists);
     }
 
+    // Music Library — All Songs Browser
+    async function loadAllSongs() {
+        if (!musicBrowser) return;
+
+        musicBrowser.textContent = "Loading songs...";
+
+        try {
+            const body = new URLSearchParams();
+            body.append("action", "list_all_songs");
+
+            const response = await fetch(apiBase + "player.php", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/x-www-form-urlencoded"
+                },
+                body
+            });
+
+            if (!response.ok) {
+                throw new Error("HTTP " + response.status);
+            }
+
+            const data = await response.json();
+
+            if (!data.success || !Array.isArray(data.songs)) {
+                throw new Error("Invalid song list response");
+            }
+
+            musicBrowser.replaceChildren();
+
+            const songs = data.songs;
+            const pageSize = 100;
+            let displayed = 0;
+
+            const countLabel = document.createElement("div");
+            musicBrowser.appendChild(countLabel);
+
+            const songList = document.createElement("div");
+            musicBrowser.appendChild(songList);
+
+            const moreButton = document.createElement("button");
+            moreButton.type = "button";
+            moreButton.textContent = "Load More Songs";
+
+            function renderMoreSongs() {
+                const end = Math.min(displayed + pageSize, songs.length);
+                const fragment = document.createDocumentFragment();
+
+                for (let i = displayed; i < end; i++) {
+                    const song = songs[i];
+
+                    const row = document.createElement("div");
+                    row.className = "track";
+
+                    const label = document.createElement("span");
+                    label.textContent =
+                        `${song.title} — ${song.artist} — ${song.album}`;
+
+                    const playButton = document.createElement("button");
+                    playButton.type = "button";
+                    playButton.textContent = "Play";
+
+                    playButton.addEventListener("click", async () => {
+                        const request = new URLSearchParams();
+                        request.append("action", "play_track");
+                        request.append("value", song.file);
+
+                        try {
+                            const result = await fetch(apiBase + "player.php", {
+                                method: "POST",
+                                headers: {
+                                    "Content-Type": "application/x-www-form-urlencoded"
+                                },
+                                body: request
+                            });
+
+                            const resultData = await result.json();
+
+                            if (!result.ok || !resultData.success) {
+                                throw new Error(
+                                    resultData.error || "Unable to play song"
+                                );
+                            }
+
+                            await refreshStatus();
+                        } catch (error) {
+                            console.error("Cassette Play Song Failed:", error);
+                        }
+                    });
+
+                    const queueButton = document.createElement("button");
+                    queueButton.type = "button";
+                    queueButton.textContent = "Add to Queue";
+
+                    queueButton.addEventListener("click", async () => {
+                        queueButton.disabled = true;
+
+                        const request = new URLSearchParams();
+                        request.append("action", "add_track");
+                        request.append("value", song.file);
+
+                        try {
+                            const result = await fetch(apiBase + "player.php", {
+                                method: "POST",
+                                headers: {
+                                    "Content-Type": "application/x-www-form-urlencoded"
+                                },
+                                body: request
+                            });
+
+                            const resultData = await result.json();
+
+                            if (!result.ok || !resultData.success) {
+                                throw new Error(
+                                    resultData.error || "Unable to queue song"
+                                );
+                            }
+
+                            queueButton.textContent = "Added!";
+                        } catch (error) {
+                            console.error("Cassette Queue Song Failed:", error);
+                            queueButton.textContent = "Failed";
+                        } finally {
+                            queueButton.disabled = false;
+                        }
+                    });
+
+                    row.appendChild(label);
+                    row.appendChild(playButton);
+                    row.appendChild(queueButton);
+                    fragment.appendChild(row);
+                }
+
+                songList.appendChild(fragment);
+                displayed = end;
+
+                countLabel.textContent =
+                    `Showing ${displayed} of ${songs.length} songs`;
+
+                moreButton.hidden = displayed >= songs.length;
+            }
+
+            moreButton.addEventListener("click", renderMoreSongs);
+
+            if (songs.length === 0) {
+                countLabel.textContent = "No songs found.";
+            } else {
+                renderMoreSongs();
+                musicBrowser.appendChild(moreButton);
+            }
+
+        } catch (error) {
+            console.error("Cassette Songs Browser Failed:", error);
+            musicBrowser.textContent = "Unable to load songs.";
+        }
+    }
+
     // Music Library — All Albums Browser
     async function loadAllAlbums() {
         if (!musicBrowser) return;
@@ -546,6 +704,10 @@ async function loadAlbums(artist) {
     if (albumsTab) {
         albumsTab.addEventListener("click", loadAllAlbums);
     }
+
+if (songsTab) {
+    songsTab.addEventListener("click", loadAllSongs);
+}
 
     if (!previewMode) {
         refreshStatus();

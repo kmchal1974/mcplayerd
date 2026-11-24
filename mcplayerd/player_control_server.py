@@ -42,6 +42,7 @@ class PlayerControlServer:
             "list_artists",
             "list_albums",
             "list_all_albums",
+            "list_all_songs",
             "list_tracks",
             "list_compilation_tracks",
             "list_directory",
@@ -82,7 +83,13 @@ class PlayerControlServer:
                     "ok": True,
                     "action": action,
                     "albums": mpd.list_all_albums(),
-                }            
+                }
+            if action == "list_all_songs":
+                return {
+                    "ok": True,
+                    "action": action,
+                    "songs": mpd.list_all_songs(),
+                }
             if action == "list_albums":
                 album_artist = str(request.get("artist", ""))
                 return {
@@ -123,7 +130,7 @@ class PlayerControlServer:
                         album,
                         directory,
                     ),
-                }            
+                }
             if action == "list_directory":
                 path = str(request.get("path", ""))
                 return {
