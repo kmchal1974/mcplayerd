@@ -93,6 +93,22 @@
                 <button id="albums-tab" type="button">Albums</button>
                 <button id="songs-tab" type="button">Songs</button>
             </nav>
+
+            <div class="library-search">
+                <input
+                    id="library-search"
+                    type="search"
+                    placeholder="Search music library..."
+                    aria-label="Search music library"
+                    autocomplete="off"
+                    spellcheck="false"
+                    disabled>
+                <button
+                    id="clear-library-search"
+                    type="button"
+                    aria-label="Clear search"
+                    disabled>Clear</button>
+            </div>
         </div>
         <div id="music-browser" class="music-browser">
             Select Artists to browse your music library.

@@ -465,3 +465,68 @@ button {
         animation: none;
     }
 }
+
+/* =========================================================
+   Music Library Search
+   ========================================================= */
+
+.library-search {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 16px;
+}
+
+.library-search input {
+    flex: 1;
+    min-width: 0;
+    width: 100%;
+    padding: 11px 12px;
+    border: 1px solid #777;
+    border-radius: 6px;
+    background: #171717;
+    color: var(--text);
+    font-family: inherit;
+    font-size: 16px;
+}
+
+.library-search input::placeholder {
+    color: var(--muted);
+}
+
+.library-search input:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 6px rgba(231, 168, 67, .25);
+}
+
+.library-search button {
+    flex-shrink: 0;
+    padding: 11px 15px;
+    border: 1px solid #777;
+    border-radius: 6px;
+    background: #35332f;
+    color: var(--text);
+}
+
+.library-search button:hover:not(:disabled) {
+    background: #5b4830;
+}
+
+.library-search input:disabled,
+.library-search button:disabled {
+    opacity: .5;
+    cursor: not-allowed;
+}
+
+@media (max-width: 600px) {
+    .library-search {
+        gap: 6px;
+        margin-top: 12px;
+    }
+
+    .library-search button {
+        padding: 11px 12px;
+        font-size: 14px;
+    }
+}

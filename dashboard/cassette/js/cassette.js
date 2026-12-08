@@ -131,356 +131,537 @@ document.addEventListener("DOMContentLoaded", () => {
 
     updatePlaybackDisplay();
 
-// ============================================================
-// Music Library — Artist Browser
-// ============================================================
+    // ============================================================
+    // Music Library — Artist Browser
+    // ============================================================
 
-const artistsTab = document.getElementById("artists-tab");
-const foldersTab = document.getElementById("folders-tab");
-const musicBrowser = document.getElementById("music-browser");
-const albumsTab = document.getElementById("albums-tab");
-const songsTab = document.getElementById("songs-tab");
+    const artistsTab = document.getElementById("artists-tab");
+    const foldersTab = document.getElementById("folders-tab");
+    const musicBrowser = document.getElementById("music-browser");
+    const albumsTab = document.getElementById("albums-tab");
+    const songsTab = document.getElementById("songs-tab");
 
-async function loadArtists() {
-    if (!musicBrowser) return;
+    // ============================================================
+    // Shared Music Library Search
+    // ============================================================
 
-    musicBrowser.textContent = "Loading artists...";
+    const librarySearch = document.getElementById("library-search");
+    const clearLibrarySearch = document.getElementById("clear-library-search");
 
-    try {
-        const body = new URLSearchParams();
-        body.append("action", "list_artists");
+    let activeSearchRenderer = null;
+    let searchTimer = null;
+    let libraryRequestId = 0;
 
-        const response = await fetch(apiBase + "player.php", {
-            method: "POST",
-            headers: {
-                "Content-Type": "application/x-www-form-urlencoded"
-            },
-            body
-        });
-
-        if (!response.ok) {
-            throw new Error("HTTP " + response.status);
-        }
-
-        const data = await response.json();
-
-        if (!data.success || !Array.isArray(data.artists)) {
-            throw new Error("Invalid artist list response");
-        }
-
-        musicBrowser.replaceChildren();
-
-        data.artists.forEach(artist => {
-            const row = document.createElement("div");
-
-            row.className = "track";
-            row.textContent = artist;
-
-            row.addEventListener("click", () => loadAlbums(artist));
-
-            musicBrowser.appendChild(row);
-        });
-
-        if (data.artists.length === 0) {
-            musicBrowser.textContent = "No artists found.";
-        }
-
-    } catch (error) {
-        console.error("Cassette artist browser error:", error);
-        musicBrowser.textContent = "Unable to load artists.";
+    function normalizeSearch(value) {
+        return String(value ?? "")
+            .normalize("NFD")
+            .replace(/\p{M}/gu, "")
+            .toLowerCase()
+            .replace(/[’']/g, "")
+            .replace(/[^\p{L}\p{N}]+/gu, " ")
+            .trim();
     }
-}
 
-async function loadTracks(artist, album, source = "artists", directory = null) {
-    if (!musicBrowser) return;
+    function editDistance(a, b) {
+        let previous = Array.from(
+            { length: b.length + 1 },
+            (_, i) => i
+        );
 
-    musicBrowser.textContent = `Loading tracks for ${album}...`;
+        for (let i = 1; i <= a.length; i++) {
+            const current = [i];
 
-    try {
-        const body = new URLSearchParams();
+            for (let j = 1; j <= b.length; j++) {
+                current[j] = Math.min(
+                    current[j - 1] + 1,
+                    previous[j] + 1,
+                    previous[j - 1] +
+                    (a[i - 1] === b[j - 1] ? 0 : 1)
+                );
+            }
 
-        if (directory !== null) {
-            body.append("action", "list_compilation_tracks");
-            body.append("album", album);
-            body.append("directory", directory);
-        } else {
-            body.append("action", "list_tracks");
-            body.append("artist", artist);
-            body.append("album", album);
+            previous = current;
         }
 
-        const response = await fetch(apiBase + "player.php", {
-            method: "POST",
-            headers: {
-                "Content-Type": "application/x-www-form-urlencoded"
-            },
-            body
-        });
+        return previous[b.length];
+    }
 
-        if (!response.ok) {
-            throw new Error("HTTP " + response.status);
+    function matchesSearch(value, query) {
+        const text = normalizeSearch(value);
+        const search = normalizeSearch(query);
+
+        if (!search) return true;
+
+        if (text.includes(search)) return true;
+
+        const compactText = text.replace(/\s+/g, "");
+        const words = text.split(/\s+/);
+
+        return search.split(/\s+/).every(term => {
+            if (compactText.includes(term)) return true;
+
+            if (term.length < 5) return false;
+
+            const tolerance = term.length >= 8 ? 2 : 1;
+
+            return words.some(word => {
+                if (Math.abs(word.length - term.length) > tolerance) {
+                    return false;
+                }
+
+                return editDistance(word, term) <= tolerance;
+            });
+        });
+    }
+
+    function resetLibrarySearch(placeholder) {
+        libraryRequestId++;
+        clearTimeout(searchTimer);
+        activeSearchRenderer = null;
+
+        if (!librarySearch) return;
+
+        librarySearch.value = "";
+        librarySearch.placeholder = placeholder;
+        librarySearch.disabled = true;
+
+        if (clearLibrarySearch) {
+            clearLibrarySearch.disabled = true;
         }
+    }
 
-        const data = await response.json();
+    function activateLibrarySearch(renderer) {
+        activeSearchRenderer = renderer;
 
-        if (!data.success || !Array.isArray(data.tracks)) {
-            throw new Error("Invalid track list response");
+        if (!librarySearch) return;
+
+        librarySearch.disabled = false;
+
+        if (clearLibrarySearch) {
+            clearLibrarySearch.disabled = false;
         }
+    }
 
-        musicBrowser.replaceChildren();
+    if (librarySearch) {
+        librarySearch.addEventListener("input", () => {
+            clearTimeout(searchTimer);
 
-        const backButton = document.createElement("button");
-        backButton.textContent = "← Back to Albums";
-        backButton.addEventListener("click", () => {
-            if (source === "albums") {
-                loadAllAlbums();
-            } else {
-                loadAlbums(artist);
-            }
+            searchTimer = setTimeout(() => {
+                if (activeSearchRenderer) {
+                    activeSearchRenderer(librarySearch.value);
+                }
+            }, 200);
         });
-        musicBrowser.appendChild(backButton);
+    }
 
-        const playAlbumButton = document.createElement("button");
-        playAlbumButton.type = "button";
-        playAlbumButton.textContent = "Play Album";
+    if (clearLibrarySearch && librarySearch) {
+        clearLibrarySearch.addEventListener("click", () => {
+            clearTimeout(searchTimer);
+            librarySearch.value = "";
 
-        playAlbumButton.addEventListener("click", async () => {
-            playAlbumButton.disabled = true;
-
-            try {
-                const body = new URLSearchParams();
-                body.append("action", "play_album");
-                body.append("artist", artist);
-                body.append("album", album);
-
-                if (directory !== null) {
-                    body.append("directory", directory);
-                }
-                const response = await fetch(apiBase + "player.php", {
-                    method: "POST",
-                    headers: {
-                        "Content-Type": "application/x-www-form-urlencoded"
-                    },
-                    body
-                });
-
-                const data = await response.json();
-
-                if (!response.ok || !data.success) {
-                    throw new Error(data.error || "Unable to play album");
-                }
-
-                await refreshStatus();
-
-            } catch (error) {
-                console.error("Cassette Play Album Failed:", error);
-                alert("Unable to play album.");
-            } finally {
-                playAlbumButton.disabled = false;
+            if (activeSearchRenderer) {
+                activeSearchRenderer("");
             }
+
+            librarySearch.focus();
         });
+    }
 
-        musicBrowser.appendChild(playAlbumButton);
+    async function loadArtists() {
+        if (!musicBrowser) return;
 
-        const queueAlbumButton = document.createElement("button");
-        queueAlbumButton.type = "button";
-        queueAlbumButton.textContent = "Add Album to Queue";
+        resetLibrarySearch("Search artists...");
+        const requestId = libraryRequestId;
 
-        queueAlbumButton.addEventListener("click", async () => {
-            queueAlbumButton.disabled = true;
+        musicBrowser.textContent = "Loading artists...";
 
-            try {
-                const body = new URLSearchParams();
-                body.append("action", "add_album");
-                body.append("artist", artist);
-                body.append("album", album);
-
-                if (directory !== null) {
-                    body.append("directory", directory);
-                }
-
-                const response = await fetch(apiBase + "player.php", {
-                    method: "POST",
-                    headers: {
-                        "Content-Type": "application/x-www-form-urlencoded"
-                    },
-                    body
-                });
-
-                const data = await response.json();
-
-                if (!response.ok || !data.success) {
-                    throw new Error(data.error || "Unable to add album");
-                }
-
-                queueAlbumButton.textContent = "Album Added!";
-
-                setTimeout(() => {
-                    queueAlbumButton.textContent = "Add Album to Queue";
-                }, 1500);
-
-            } catch (error) {
-                console.error("Cassette Add Album Failed:", error);
-                queueAlbumButton.textContent = "Failed";
-            } finally {
-                queueAlbumButton.disabled = false;
-            }
-        });
-
-musicBrowser.appendChild(queueAlbumButton);
-
-        data.tracks.forEach(track => {
-            const row = document.createElement("div");
-            row.className = "track";
-
-            const number = track.track || "";
-            const title = track.title || track.file || "";
-
-        const trackLabel = document.createElement("span");
-        trackLabel.textContent = `${number} ${title}`.trim();
-
-        const playButton = document.createElement("button");
-        playButton.type = "button";
-        playButton.textContent = "Play";
-
-        playButton.addEventListener("click", async () => {
+        try {
             const body = new URLSearchParams();
-            body.append("action", "play_track");
-            body.append("value", track.file);
+            body.append("action", "list_artists");
 
-            try {
-                const response = await fetch(apiBase + "player.php", {
-                    method: "POST",
-                    headers: {
-                        "Content-Type": "application/x-www-form-urlencoded"
-                    },
-                    body
+            const response = await fetch(apiBase + "player.php", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/x-www-form-urlencoded"
+                },
+                body
+            });
+
+            if (!response.ok) {
+                throw new Error("HTTP " + response.status);
+            }
+
+            const data = await response.json();
+
+            if (requestId !== libraryRequestId) return;
+
+            if (!data.success || !Array.isArray(data.artists)) {
+                throw new Error("Invalid artist list response");
+            }
+
+            function renderArtists(query = "") {
+                musicBrowser.replaceChildren();
+
+                const filteredArtists = data.artists.filter(
+                    artist => matchesSearch(artist, query)
+                );
+
+                const fragment = document.createDocumentFragment();
+
+                filteredArtists.forEach(artist => {
+                    const row = document.createElement("div");
+
+                    row.className = "track";
+                    row.textContent = artist;
+
+                    row.addEventListener("click", () => loadAlbums(artist));
+
+                    fragment.appendChild(row);
                 });
 
-                const data = await response.json();
+                musicBrowser.appendChild(fragment);
 
-                if (!response.ok || !data.success) {
-                    throw new Error(data.error || "Unable to play track");
+                if (filteredArtists.length === 0) {
+                    musicBrowser.textContent = "No artists found.";
                 }
-
-                await refreshStatus();
-
-            } catch (error) {
-                console.error("Cassette Play Track Failed:", error);
             }
-        });
 
-const queueButton = document.createElement("button");
-queueButton.type = "button";
-queueButton.textContent = "Add to Queue";
+            activateLibrarySearch(renderArtists);
+            renderArtists();
 
-queueButton.addEventListener("click", async () => {
-    queueButton.disabled = true;
+        } catch (error) {
+            if (requestId !== libraryRequestId) return;
 
-    const body = new URLSearchParams();
-    body.append("action", "add_track");
-    body.append("value", track.file);
+            console.error("Cassette artist browser error:", error);
+            musicBrowser.textContent = "Unable to load artists.";
+        }
+    }
 
-    try {
-        const response = await fetch(apiBase + "player.php", {
-            method: "POST",
-            headers: {
-                "Content-Type": "application/x-www-form-urlencoded"
-            },
-            body
-        });
+    async function loadTracks(artist, album, source = "artists", directory = null) {
+        if (!musicBrowser) return;
 
-        const data = await response.json();
+        resetLibrarySearch("Search tracks in this album...");
+        const requestId = libraryRequestId;
 
-                if (!response.ok || !data.success) {
-                    throw new Error(data.error || "Unable to add track");
-                }
+        musicBrowser.textContent = `Loading tracks for ${album}...`;
 
-                queueButton.textContent = "Added!";
-                setTimeout(() => {
+        try {
+            const body = new URLSearchParams();
+
+            if (directory !== null) {
+                body.append("action", "list_compilation_tracks");
+                body.append("album", album);
+                body.append("directory", directory);
+            } else {
+                body.append("action", "list_tracks");
+                body.append("artist", artist);
+                body.append("album", album);
+            }
+
+            const response = await fetch(apiBase + "player.php", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/x-www-form-urlencoded"
+                },
+                body
+            });
+
+            if (!response.ok) {
+                throw new Error("HTTP " + response.status);
+            }
+
+            const data = await response.json();
+
+            if (requestId !== libraryRequestId) return;
+
+            if (!data.success || !Array.isArray(data.tracks)) {
+                throw new Error("Invalid track list response");
+            }
+
+            function renderTracks(query = "") {
+                const filteredTracks = data.tracks.filter(track =>
+                    matchesSearch(
+                        `${track.title || ""} ${track.artist || ""} ${track.file || ""}`,
+                        query
+                    )
+                );
+
+                musicBrowser.replaceChildren();
+
+                const backButton = document.createElement("button");
+                backButton.textContent = "← Back to Albums";
+                backButton.addEventListener("click", () => {
+                    if (source === "albums") {
+                        loadAllAlbums();
+                    } else {
+                        loadAlbums(artist);
+                    }
+                });
+                musicBrowser.appendChild(backButton);
+
+                const playAlbumButton = document.createElement("button");
+                playAlbumButton.type = "button";
+                playAlbumButton.textContent = "Play Album";
+
+                playAlbumButton.addEventListener("click", async () => {
+                    playAlbumButton.disabled = true;
+
+                    try {
+                        const body = new URLSearchParams();
+                        body.append("action", "play_album");
+                        body.append("artist", artist);
+                        body.append("album", album);
+
+                        if (directory !== null) {
+                            body.append("directory", directory);
+                        }
+                        const response = await fetch(apiBase + "player.php", {
+                            method: "POST",
+                            headers: {
+                                "Content-Type": "application/x-www-form-urlencoded"
+                            },
+                            body
+                        });
+
+                        const data = await response.json();
+
+                        if (!response.ok || !data.success) {
+                            throw new Error(data.error || "Unable to play album");
+                        }
+
+                        await refreshStatus();
+
+                    } catch (error) {
+                        console.error("Cassette Play Album Failed:", error);
+                        alert("Unable to play album.");
+                    } finally {
+                        playAlbumButton.disabled = false;
+                    }
+                });
+
+                musicBrowser.appendChild(playAlbumButton);
+
+                const queueAlbumButton = document.createElement("button");
+                queueAlbumButton.type = "button";
+                queueAlbumButton.textContent = "Add Album to Queue";
+
+                queueAlbumButton.addEventListener("click", async () => {
+                    queueAlbumButton.disabled = true;
+
+                    try {
+                        const body = new URLSearchParams();
+                        body.append("action", "add_album");
+                        body.append("artist", artist);
+                        body.append("album", album);
+
+                        if (directory !== null) {
+                            body.append("directory", directory);
+                        }
+
+                        const response = await fetch(apiBase + "player.php", {
+                            method: "POST",
+                            headers: {
+                                "Content-Type": "application/x-www-form-urlencoded"
+                            },
+                            body
+                        });
+
+                        const data = await response.json();
+
+                        if (!response.ok || !data.success) {
+                            throw new Error(data.error || "Unable to add album");
+                        }
+
+                        queueAlbumButton.textContent = "Album Added!";
+
+                        setTimeout(() => {
+                            queueAlbumButton.textContent = "Add Album to Queue";
+                        }, 1500);
+
+                    } catch (error) {
+                        console.error("Cassette Add Album Failed:", error);
+                        queueAlbumButton.textContent = "Failed";
+                    } finally {
+                        queueAlbumButton.disabled = false;
+                    }
+                });
+
+                musicBrowser.appendChild(queueAlbumButton);
+
+                filteredTracks.forEach(track => {
+                    const row = document.createElement("div");
+                    row.className = "track";
+
+                    const number = track.track || "";
+                    const title = track.title || track.file || "";
+
+                    const trackLabel = document.createElement("span");
+                    trackLabel.textContent = `${number} ${title}`.trim();
+
+                    const playButton = document.createElement("button");
+                    playButton.type = "button";
+                    playButton.textContent = "Play";
+
+                    playButton.addEventListener("click", async () => {
+                        const body = new URLSearchParams();
+                        body.append("action", "play_track");
+                        body.append("value", track.file);
+
+                        try {
+                            const response = await fetch(apiBase + "player.php", {
+                                method: "POST",
+                                headers: {
+                                    "Content-Type": "application/x-www-form-urlencoded"
+                                },
+                                body
+                            });
+
+                            const data = await response.json();
+
+                            if (!response.ok || !data.success) {
+                                throw new Error(data.error || "Unable to play track");
+                            }
+
+                            await refreshStatus();
+
+                        } catch (error) {
+                            console.error("Cassette Play Track Failed:", error);
+                        }
+                    });
+
+                    const queueButton = document.createElement("button");
+                    queueButton.type = "button";
                     queueButton.textContent = "Add to Queue";
-                }, 1500);
 
-            } catch (error) {
-                console.error("Cassette Add to Queue Failed:", error);
-                queueButton.textContent = "Failed";
-            } finally {
-                queueButton.disabled = false;
+                    queueButton.addEventListener("click", async () => {
+                        queueButton.disabled = true;
+
+                        const body = new URLSearchParams();
+                        body.append("action", "add_track");
+                        body.append("value", track.file);
+
+                        try {
+                            const response = await fetch(apiBase + "player.php", {
+                                method: "POST",
+                                headers: {
+                                    "Content-Type": "application/x-www-form-urlencoded"
+                                },
+                                body
+                            });
+
+                            const data = await response.json();
+
+                            if (!response.ok || !data.success) {
+                                throw new Error(data.error || "Unable to add track");
+                            }
+
+                            queueButton.textContent = "Added!";
+                            setTimeout(() => {
+                                queueButton.textContent = "Add to Queue";
+                            }, 1500);
+
+                        } catch (error) {
+                            console.error("Cassette Add to Queue Failed:", error);
+                            queueButton.textContent = "Failed";
+                        } finally {
+                            queueButton.disabled = false;
+                        }
+                    });
+
+                    row.appendChild(trackLabel);
+                    row.appendChild(playButton);
+                    row.appendChild(queueButton);
+                    musicBrowser.appendChild(row);
+                });
+
+                if (filteredTracks.length === 0) {
+                    musicBrowser.append("No tracks found.");
+                }
             }
-        });
 
-        row.appendChild(trackLabel);
-        row.appendChild(playButton);
-        row.appendChild(queueButton);
-        musicBrowser.appendChild(row);
-        });
+            activateLibrarySearch(renderTracks);
+            renderTracks();
 
-        if (data.tracks.length === 0) {
-            musicBrowser.append("No tracks found.");
+        } catch (error) {
+            if (requestId !== libraryRequestId) return;
+
+            console.error("Cassette track browser error:", error);
+            musicBrowser.textContent = "Unable to load tracks.";
         }
-
-    } catch (error) {
-        console.error("Cassette track browser error:", error);
-        musicBrowser.textContent = "Unable to load tracks.";
     }
-}
 
-async function loadAlbums(artist) {
-    if (!musicBrowser) return;
+    async function loadAlbums(artist) {
+        if (!musicBrowser) return;
 
-    musicBrowser.textContent = `Loading albums for ${artist}...`;
+        resetLibrarySearch("Search albums by this artist...");
+        const requestId = libraryRequestId;
 
-    try {
-        const body = new URLSearchParams();
-        body.append("action", "list_albums");
-        body.append("value", artist);
+        musicBrowser.textContent = `Loading albums for ${artist}...`;
 
-        const response = await fetch(apiBase + "player.php", {
-            method: "POST",
-            headers: {
-                "Content-Type": "application/x-www-form-urlencoded"
-            },
-            body
-        });
+        try {
+            const body = new URLSearchParams();
+            body.append("action", "list_albums");
+            body.append("value", artist);
 
-        if (!response.ok) {
-            throw new Error("HTTP " + response.status);
+            const response = await fetch(apiBase + "player.php", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/x-www-form-urlencoded"
+                },
+                body
+            });
+
+            if (!response.ok) {
+                throw new Error("HTTP " + response.status);
+            }
+
+            const data = await response.json();
+
+            if (requestId !== libraryRequestId) return;
+
+            if (!data.success || !Array.isArray(data.albums)) {
+                throw new Error("Invalid album list response");
+            }
+
+            function renderArtistAlbums(query = "") {
+                musicBrowser.replaceChildren();
+
+                const backButton = document.createElement("button");
+                backButton.textContent = "← Back to Artists";
+                backButton.addEventListener("click", loadArtists);
+                musicBrowser.appendChild(backButton);
+
+                const filteredAlbums = data.albums.filter(album =>
+                    matchesSearch(album, query)
+                );
+
+                filteredAlbums.forEach(album => {
+                    const row = document.createElement("div");
+                    row.className = "track";
+                    row.textContent = album;
+
+                    row.addEventListener("click", () => {
+                        loadTracks(artist, album);
+                    });
+
+                    musicBrowser.appendChild(row);
+                });
+
+                if (filteredAlbums.length === 0) {
+                    musicBrowser.append("No albums found.");
+                }
+            }
+
+            activateLibrarySearch(renderArtistAlbums);
+            renderArtistAlbums();
+
+        } catch (error) {
+            if (requestId !== libraryRequestId) return;
+
+            console.error("Cassette album browser error:", error);
+            musicBrowser.textContent = "Unable to load albums.";
         }
-
-        const data = await response.json();
-
-        if (!data.success || !Array.isArray(data.albums)) {
-            throw new Error("Invalid album list response");
-        }
-
-        musicBrowser.replaceChildren();
-
-        const backButton = document.createElement("button");
-        backButton.textContent = "← Back to Artists";
-        backButton.addEventListener("click", loadArtists);
-        musicBrowser.appendChild(backButton);
-
-        data.albums.forEach(album => {
-            const row = document.createElement("div");
-            row.className = "track";
-            row.textContent = album;
-
-            row.addEventListener("click", () => {
-                loadTracks(artist, album);
-        });
-
-        musicBrowser.appendChild(row);
-        });
-
-        if (data.albums.length === 0) {
-            musicBrowser.append("No albums found.");
-        }
-
-    } catch (error) {
-        console.error("Cassette album browser error:", error);
-        musicBrowser.textContent = "Unable to load albums.";
     }
-}
 
     if (artistsTab) {
         artistsTab.addEventListener("click", loadArtists);
@@ -489,6 +670,9 @@ async function loadAlbums(artist) {
     // Music Library — All Songs Browser
     async function loadAllSongs() {
         if (!musicBrowser) return;
+
+        resetLibrarySearch("Search songs, artists or albums...");
+        const requestId = libraryRequestId;
 
         musicBrowser.textContent = "Loading songs...";
 
@@ -510,13 +694,16 @@ async function loadAlbums(artist) {
 
             const data = await response.json();
 
+            if (requestId !== libraryRequestId) return;
+
             if (!data.success || !Array.isArray(data.songs)) {
                 throw new Error("Invalid song list response");
             }
 
             musicBrowser.replaceChildren();
 
-            const songs = data.songs;
+            const allSongs = data.songs;
+            let songs = allSongs;
             const pageSize = 100;
             let displayed = 0;
 
@@ -629,15 +816,33 @@ async function loadAlbums(artist) {
             }
 
             moreButton.addEventListener("click", renderMoreSongs);
+            musicBrowser.appendChild(moreButton);
 
-            if (songs.length === 0) {
-                countLabel.textContent = "No songs found.";
-            } else {
-                renderMoreSongs();
-                musicBrowser.appendChild(moreButton);
+            function renderFilteredSongs(query = "") {
+                songs = allSongs.filter(song =>
+                    matchesSearch(
+                        `${song.title} ${song.artist} ${song.album}`,
+                        query
+                    )
+                );
+
+                displayed = 0;
+                songList.replaceChildren();
+
+                if (songs.length === 0) {
+                    countLabel.textContent = "No songs found.";
+                    moreButton.hidden = true;
+                } else {
+                    renderMoreSongs();
+                }
             }
 
+            activateLibrarySearch(renderFilteredSongs);
+            renderFilteredSongs();
+
         } catch (error) {
+            if (requestId !== libraryRequestId) return;
+
             console.error("Cassette Songs Browser Failed:", error);
             musicBrowser.textContent = "Unable to load songs.";
         }
@@ -646,6 +851,9 @@ async function loadAlbums(artist) {
     // Music Library — All Albums Browser
     async function loadAllAlbums() {
         if (!musicBrowser) return;
+
+        resetLibrarySearch("Search albums or artists...");
+        const requestId = libraryRequestId;
 
         musicBrowser.textContent = "Loading albums...";
 
@@ -667,35 +875,55 @@ async function loadAlbums(artist) {
 
             const data = await response.json();
 
+            if (requestId !== libraryRequestId) return;
+
             if (!data.success || !Array.isArray(data.albums)) {
                 throw new Error("Invalid album response");
             }
 
-            musicBrowser.replaceChildren();
+            function renderAlbums(query = "") {
+                musicBrowser.replaceChildren();
 
-        data.albums.forEach(item => {
-            const row = document.createElement("div");
-            row.className = "track";
-            row.textContent = item.album + " — " + item.artist;
-            row.style.cursor = "pointer";
-
-            row.addEventListener("click", () => {
-                loadTracks(
-                    item.artist,
-                    item.album,
-                    "albums",
-                    item.directory || null
+                const filteredAlbums = data.albums.filter(item =>
+                    matchesSearch(
+                        `${item.album} ${item.artist}`,
+                        query
+                    )
                 );
-            });
 
-            musicBrowser.appendChild(row);
-        });
+                const fragment = document.createDocumentFragment();
 
-            if (data.albums.length === 0) {
-                musicBrowser.textContent = "No albums found.";
+                filteredAlbums.forEach(item => {
+                    const row = document.createElement("div");
+                    row.className = "track";
+                    row.textContent = item.album + " — " + item.artist;
+                    row.style.cursor = "pointer";
+
+                    row.addEventListener("click", () => {
+                        loadTracks(
+                            item.artist,
+                            item.album,
+                            "albums",
+                            item.directory || null
+                        );
+                    });
+
+                    fragment.appendChild(row);
+                });
+
+                musicBrowser.appendChild(fragment);
+
+                if (filteredAlbums.length === 0) {
+                    musicBrowser.textContent = "No albums found.";
+                }
             }
 
+            activateLibrarySearch(renderAlbums);
+            renderAlbums();
+
         } catch (error) {
+            if (requestId !== libraryRequestId) return;
+
             console.error("Cassette Albums Browser Error:", error);
             musicBrowser.textContent = "Unable to load albums.";
         }
@@ -705,35 +933,73 @@ async function loadAlbums(artist) {
         albumsTab.addEventListener("click", loadAllAlbums);
     }
 
-if (songsTab) {
-    songsTab.addEventListener("click", loadAllSongs);
-}
+    if (songsTab) {
+        songsTab.addEventListener("click", loadAllSongs);
+    }
 
     if (!previewMode) {
         refreshStatus();
         setInterval(refreshStatus, 1000);
     }
-    
-   // Play or queue all tracks directly inside a folder
-async function queueFolder(entries, playNow = false) {
-    const tracks = entries.filter(entry => entry.type === "file");
 
-    if (tracks.length === 0) {
-        alert("No tracks found in this folder.");
-        return;
+    // Play or queue all tracks directly inside a folder
+    async function queueFolder(entries, playNow = false) {
+        const tracks = entries.filter(entry => entry.type === "file");
+
+        if (tracks.length === 0) {
+            alert("No tracks found in this folder.");
+            return;
+        }
+
+        try {
+            for (let i = 0; i < tracks.length; i++) {
+                const body = new URLSearchParams();
+
+                // Start playback with the first track when requested
+                const action = playNow && i === 0
+                    ? "play_track"
+                    : "add_track";
+
+                body.append("action", action);
+                body.append("value", tracks[i].path);
+
+                const response = await fetch(apiBase + "player.php", {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/x-www-form-urlencoded"
+                    },
+                    body
+                });
+
+                const data = await response.json();
+
+                if (!response.ok || !data.success) {
+                    throw new Error(data.error || "Unable to queue folder");
+                }
+            }
+
+            if (playNow) {
+                await refreshStatus();
+            }
+
+        } catch (error) {
+            console.error("Folder playback failed:", error);
+            alert("Unable to queue all folder tracks.");
+        }
     }
+    // Music Library — Folder Browser
+    async function loadFolders(path = "") {
+        if (!musicBrowser) return;
 
-    try {
-        for (let i = 0; i < tracks.length; i++) {
+        resetLibrarySearch("Search this folder...");
+        const requestId = libraryRequestId;
+
+        musicBrowser.textContent = "Loading folders...";
+
+        try {
             const body = new URLSearchParams();
-
-            // Start playback with the first track when requested
-            const action = playNow && i === 0
-                ? "play_track"
-                : "add_track";
-
-            body.append("action", action);
-            body.append("value", tracks[i].path);
+            body.append("action", "list_directory");
+            body.append("path", path);
 
             const response = await fetch(apiBase + "player.php", {
                 method: "POST",
@@ -743,227 +1009,212 @@ async function queueFolder(entries, playNow = false) {
                 body
             });
 
+            if (!response.ok) {
+                throw new Error("HTTP " + response.status);
+            }
+
             const data = await response.json();
 
-            if (!response.ok || !data.success) {
-                throw new Error(data.error || "Unable to queue folder");
+            if (requestId !== libraryRequestId) return;
+
+            if (!data.success || !Array.isArray(data.entries)) {
+                throw new Error("Invalid directory response");
             }
-        }
 
-        if (playNow) {
-            await refreshStatus();
-        }
+            function renderFolders(query = "") {
+                const filteredEntries = data.entries.filter(entry =>
+                    matchesSearch(
+                        `${entry.name || ""} ${entry.title || ""}`,
+                        query
+                    )
+                );
 
-    } catch (error) {
-        console.error("Folder playback failed:", error);
-        alert("Unable to queue all folder tracks.");
-    }
-}
-    // Music Library — Folder Browser
-async function loadFolders(path = "") {
-    if (!musicBrowser) return;
+                musicBrowser.replaceChildren();
 
-    musicBrowser.textContent = "Loading folders...";
+                // Folder playback controls
+                if (path !== "") {
+                    const folderTracks = data.entries.filter(
+                        entry => entry.type === "file"
+                    );
 
-    try {
-        const body = new URLSearchParams();
-        body.append("action", "list_directory");
-        body.append("path", path);
+                    if (folderTracks.length > 0) {
+                        const controls = document.createElement("div");
+                        controls.className = "folder-controls";
 
-        const response = await fetch(apiBase + "player.php", {
-            method: "POST",
-            headers: {
-                "Content-Type": "application/x-www-form-urlencoded"
-            },
-            body
-        });
+                        const playFolderButton = document.createElement("button");
+                        playFolderButton.type = "button";
+                        playFolderButton.textContent = "Play Folder";
 
-        if (!response.ok) {
-            throw new Error("HTTP " + response.status);
-        }
+                        playFolderButton.addEventListener("click", async () => {
+                            playFolderButton.disabled = true;
 
-        const data = await response.json();
+                            try {
+                                await queueFolder(data.entries, true);
+                            } finally {
+                                playFolderButton.disabled = false;
+                            }
+                        });
 
-        if (!data.success || !Array.isArray(data.entries)) {
-            throw new Error("Invalid directory response");
-        }
+                        const addFolderButton = document.createElement("button");
+                        addFolderButton.type = "button";
+                        addFolderButton.textContent = "Add Folder to Queue";
 
-        musicBrowser.replaceChildren();
+                        addFolderButton.addEventListener("click", async () => {
+                            addFolderButton.disabled = true;
 
-// Folder playback controls
-if (path !== "") {
-    const folderTracks = data.entries.filter(
-        entry => entry.type === "file"
-    );
+                            try {
+                                await queueFolder(data.entries, false);
+                            } finally {
+                                addFolderButton.disabled = false;
+                            }
+                        });
 
-    if (folderTracks.length > 0) {
-        const controls = document.createElement("div");
-        controls.className = "folder-controls";
-
-        const playFolderButton = document.createElement("button");
-        playFolderButton.type = "button";
-        playFolderButton.textContent = "Play Folder";
-
-        playFolderButton.addEventListener("click", async () => {
-            playFolderButton.disabled = true;
-
-            try {
-                await queueFolder(data.entries, true);
-            } finally {
-                playFolderButton.disabled = false;
-            }
-        });
-
-        const addFolderButton = document.createElement("button");
-        addFolderButton.type = "button";
-        addFolderButton.textContent = "Add Folder to Queue";
-
-        addFolderButton.addEventListener("click", async () => {
-            addFolderButton.disabled = true;
-
-            try {
-                await queueFolder(data.entries, false);
-            } finally {
-                addFolderButton.disabled = false;
-            }
-        });
-
-        controls.appendChild(playFolderButton);
-        controls.appendChild(addFolderButton);
-        musicBrowser.appendChild(controls);
-    }
-}
-
-        // Show a Back button when inside a folder
-        if (path !== "") {
-            const backButton = document.createElement("button");
-            backButton.type = "button";
-            backButton.textContent = "← Back";
-
-            backButton.addEventListener("click", () => {
-                const parentPath = path.includes("/")
-                    ? path.substring(0, path.lastIndexOf("/"))
-                    : "";
-
-                loadFolders(parentPath);
-            });
-
-            musicBrowser.appendChild(backButton);
-        }
-
-        // Display folders and allow navigation
-        data.entries.forEach(entry => {
-            if (entry.type !== "directory") return;
-
-            const row = document.createElement("div");
-            row.className = "track";
-            row.textContent = "📁 " + entry.name;
-            row.style.cursor = "pointer";
-
-            row.addEventListener("click", () => {
-                loadFolders(entry.path);
-            });
-
-            musicBrowser.appendChild(row);
-        });
-
-        // Display music files within the current folder
-        data.entries.forEach(entry => {
-            if (entry.type !== "file") return;
-
-            const row = document.createElement("div");
-            row.className = "track";
-
-        const trackLabel = document.createElement("span");
-        trackLabel.textContent = "♫ " + (entry.title || entry.name);
-
-        const playButton = document.createElement("button");
-        playButton.type = "button";
-        playButton.textContent = "Play";
-
-        playButton.addEventListener("click", async () => {
-            playButton.disabled = true;
-
-            try {
-                const body = new URLSearchParams();
-                body.append("action", "play_track");
-                body.append("value", entry.path);
-
-                const response = await fetch(apiBase + "player.php", {
-                    method: "POST",
-                    headers: {
-                        "Content-Type": "application/x-www-form-urlencoded"
-                    },
-                    body
-                });
-
-                const data = await response.json();
-
-                if (!response.ok || !data.success) {
-                    throw new Error(data.error || "Unable to play track");
+                        controls.appendChild(playFolderButton);
+                        controls.appendChild(addFolderButton);
+                        musicBrowser.appendChild(controls);
+                    }
                 }
 
-                await refreshStatus();
+                // Show a Back button when inside a folder
+                if (path !== "") {
+                    const backButton = document.createElement("button");
+                    backButton.type = "button";
+                    backButton.textContent = "← Back";
 
-            } catch (error) {
-                console.error("Folder track playback failed:", error);
-                alert("Unable to play track.");
-            } finally {
-                playButton.disabled = false;
-            }
-        });
+                    backButton.addEventListener("click", () => {
+                        const parentPath = path.includes("/")
+                            ? path.substring(0, path.lastIndexOf("/"))
+                            : "";
 
-        const queueButton = document.createElement("button");
-        queueButton.type = "button";
-        queueButton.textContent = "Add to Queue";
+                        loadFolders(parentPath);
+                    });
 
-        queueButton.addEventListener("click", async () => {
-            queueButton.disabled = true;
-
-            try {
-                const body = new URLSearchParams();
-                body.append("action", "add_track");
-                body.append("value", entry.path);
-
-                const response = await fetch(apiBase + "player.php", {
-                    method: "POST",
-                    headers: {
-                        "Content-Type": "application/x-www-form-urlencoded"
-                    },
-                    body
-                });
-
-                const data = await response.json();
-
-                if (!response.ok || !data.success) {
-                    throw new Error(data.error || "Unable to add track");
+                    musicBrowser.appendChild(backButton);
                 }
 
-            } catch (error) {
-                console.error("Folder track queue failed:", error);
-                alert("Unable to add track to queue.");
-            } finally {
-                queueButton.disabled = false;
+                // Display folders and allow navigation
+                filteredEntries.forEach(entry => {
+                    if (entry.type !== "directory") return;
+
+                    const row = document.createElement("div");
+                    row.className = "track";
+                    row.textContent = "📁 " + entry.name;
+                    row.style.cursor = "pointer";
+
+                    row.addEventListener("click", () => {
+                        loadFolders(entry.path);
+                    });
+
+                    musicBrowser.appendChild(row);
+                });
+
+                // Display music files within the current folder
+                filteredEntries.forEach(entry => {
+                    if (entry.type !== "file") return;
+
+                    const row = document.createElement("div");
+                    row.className = "track";
+
+                    const trackLabel = document.createElement("span");
+                    trackLabel.textContent = "♫ " + (entry.title || entry.name);
+
+                    const playButton = document.createElement("button");
+                    playButton.type = "button";
+                    playButton.textContent = "Play";
+
+                    playButton.addEventListener("click", async () => {
+                        playButton.disabled = true;
+
+                        try {
+                            const body = new URLSearchParams();
+                            body.append("action", "play_track");
+                            body.append("value", entry.path);
+
+                            const response = await fetch(apiBase + "player.php", {
+                                method: "POST",
+                                headers: {
+                                    "Content-Type": "application/x-www-form-urlencoded"
+                                },
+                                body
+                            });
+
+                            const data = await response.json();
+
+                            if (!response.ok || !data.success) {
+                                throw new Error(data.error || "Unable to play track");
+                            }
+
+                            await refreshStatus();
+
+                        } catch (error) {
+                            console.error("Folder track playback failed:", error);
+                            alert("Unable to play track.");
+                        } finally {
+                            playButton.disabled = false;
+                        }
+                    });
+
+                    const queueButton = document.createElement("button");
+                    queueButton.type = "button";
+                    queueButton.textContent = "Add to Queue";
+
+                    queueButton.addEventListener("click", async () => {
+                        queueButton.disabled = true;
+
+                        try {
+                            const body = new URLSearchParams();
+                            body.append("action", "add_track");
+                            body.append("value", entry.path);
+
+                            const response = await fetch(apiBase + "player.php", {
+                                method: "POST",
+                                headers: {
+                                    "Content-Type": "application/x-www-form-urlencoded"
+                                },
+                                body
+                            });
+
+                            const data = await response.json();
+
+                            if (!response.ok || !data.success) {
+                                throw new Error(data.error || "Unable to add track");
+                            }
+
+                        } catch (error) {
+                            console.error("Folder track queue failed:", error);
+                            alert("Unable to add track to queue.");
+                        } finally {
+                            queueButton.disabled = false;
+                        }
+                    });
+
+                    row.appendChild(trackLabel);
+                    row.appendChild(playButton);
+                    row.appendChild(queueButton);
+                    musicBrowser.appendChild(row);
+                });
+
+                if (filteredEntries.length === 0) {
+                    musicBrowser.append(
+                        data.entries.length === 0
+                            ? "This folder is empty."
+                            : "No matching folders or tracks."
+                    );
+                }
             }
-        });
 
-        row.appendChild(trackLabel);
-        row.appendChild(playButton);
-        row.appendChild(queueButton);
-        musicBrowser.appendChild(row);
-        });
+            activateLibrarySearch(renderFolders);
+            renderFolders();
 
-        if (data.entries.length === 0) {
-            musicBrowser.textContent = "This folder is empty.";
+        } catch (error) {
+            if (requestId !== libraryRequestId) return;
+
+            console.error("Cassette Folder Browser Error:", error);
+            musicBrowser.textContent = "Unable to load folders.";
         }
-
-    } catch (error) {
-        console.error("Cassette Folder Browser Error:", error);
-        musicBrowser.textContent = "Unable to load folders.";
     }
-}
 
-if (foldersTab) {
-    foldersTab.addEventListener("click", () => loadFolders(""));
-}
+    if (foldersTab) {
+        foldersTab.addEventListener("click", () => loadFolders(""));
+    }
 });
