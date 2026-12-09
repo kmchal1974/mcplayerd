@@ -18,6 +18,10 @@ document.addEventListener("DOMContentLoaded", () => {
     const albumName = document.getElementById("album-name");
     const albumArt = document.getElementById("album-art");
 
+    const progressSlider = document.getElementById("playback-progress");
+    const elapsedTime = document.getElementById("elapsed-time");
+    const totalTime = document.getElementById("total-time");
+
     const previewMode = window.location.pathname.endsWith("preview.html");
 
     const fallbackArt = "assets/default-cover.png";
@@ -25,6 +29,53 @@ document.addEventListener("DOMContentLoaded", () => {
 
     let isPlaying = false;
     let lastArtwork = "";
+
+    let statusRequestId = 0;
+
+    function timeToSeconds(value) {
+        const parts = String(value || "0:00")
+            .split(":")
+            .map(Number);
+
+        if (parts.some(part => !Number.isFinite(part) || part < 0)) {
+            return 0;
+        }
+
+        return parts.reduce((total, part) => total * 60 + part, 0);
+    }
+
+    function formatPlaybackTime(seconds) {
+        seconds = Math.max(0, Math.floor(seconds));
+
+        const minutes = Math.floor(seconds / 60);
+        const remainder = seconds % 60;
+
+        return `${minutes}:${String(remainder).padStart(2, "0")}`;
+    }
+
+    let isSeeking = false;
+
+    function updatePlaybackProgress(data) {
+        if (!progressSlider || !elapsedTime || !totalTime) return;
+        if (isSeeking) return;
+
+        const duration = timeToSeconds(data.length);
+        const elapsed = Math.min(
+            timeToSeconds(data.elapsed),
+            duration
+        );
+
+        const canSeek =
+            duration > 0 &&
+            (data.state === "playing" || data.state === "paused");
+
+        progressSlider.max = Math.max(1, duration);
+        progressSlider.value = elapsed;
+        progressSlider.disabled = !canSeek;
+
+        elapsedTime.textContent = formatPlaybackTime(elapsed);
+        totalTime.textContent = formatPlaybackTime(duration);
+    }
 
     function updatePlaybackDisplay() {
         deck.classList.toggle("playing", isPlaying);
@@ -38,6 +89,8 @@ document.addEventListener("DOMContentLoaded", () => {
     async function refreshStatus() {
         if (previewMode) return;
 
+        const requestId = ++statusRequestId;
+
         try {
             const response = await fetch(
                 apiBase + "dashboard.php?t=" + Date.now(),
@@ -50,8 +103,11 @@ document.addEventListener("DOMContentLoaded", () => {
 
             const data = await response.json();
 
+            if (requestId !== statusRequestId) return;
+
             isPlaying = data.state === "playing";
             updatePlaybackDisplay();
+            updatePlaybackProgress(data);
 
             songTitle.textContent = data.song || "Nothing Playing";
             artistName.textContent = data.artist || "";
@@ -68,7 +124,7 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     }
 
-    async function sendCommand(action) {
+    async function sendCommand(action, value = null) {
         if (previewMode) {
             if (action === "toggle") {
                 isPlaying = !isPlaying;
@@ -83,6 +139,10 @@ document.addEventListener("DOMContentLoaded", () => {
         try {
             const body = new URLSearchParams();
             body.append("action", action);
+
+            if (value !== null) {
+                body.append("value", String(value));
+            }
 
             const response = await fetch(apiBase + "player.php", {
                 method: "POST",
@@ -124,6 +184,36 @@ document.addEventListener("DOMContentLoaded", () => {
     previousButton.addEventListener("click", () => {
         sendCommand("previous");
     });
+
+    if (progressSlider && elapsedTime) {
+
+        progressSlider.addEventListener("input", () => {
+            isSeeking = true;
+
+            elapsedTime.textContent = formatPlaybackTime(
+                Number(progressSlider.value)
+            );
+        });
+
+        progressSlider.addEventListener("change", async () => {
+            isSeeking = true;
+
+            try {
+                await sendCommand(
+                    "seek",
+                    Number(progressSlider.value)
+                );
+            } finally {
+                isSeeking = false;
+                await refreshStatus();
+            }
+        });
+
+        progressSlider.addEventListener("pointercancel", () => {
+            isSeeking = false;
+        });
+
+    }
 
     nextButton.addEventListener("click", () => {
         sendCommand("next");
@@ -937,9 +1027,16 @@ document.addEventListener("DOMContentLoaded", () => {
         songsTab.addEventListener("click", loadAllSongs);
     }
 
+    async function pollPlaybackStatus() {
+        try {
+            await refreshStatus();
+        } finally {
+            setTimeout(pollPlaybackStatus, 1000);
+        }
+    }
+
     if (!previewMode) {
-        refreshStatus();
-        setInterval(refreshStatus, 1000);
+        pollPlaybackStatus();
     }
 
     // Play or queue all tracks directly inside a folder

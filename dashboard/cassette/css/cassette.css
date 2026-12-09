@@ -530,3 +530,51 @@ button {
         font-size: 14px;
     }
 }
+
+/* =========================================================
+   Playback Progress
+   ========================================================= */
+
+.playback-progress {
+    padding: 10px 16px;
+    margin: 8px 0;
+}
+
+.playback-times {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 14px;
+    font-variant-numeric: tabular-nums;
+    color: var(--accent, #e7a843);
+    margin-bottom: 6px;
+}
+
+#playback-progress {
+    display: block;
+    width: 100%;
+    height: 24px;
+    margin: 0;
+    accent-color: var(--accent, #e7a843);
+    cursor: pointer;
+}
+
+#playback-progress:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+}
+
+#playback-progress:focus-visible {
+    outline: 2px solid var(--accent, #e7a843);
+    outline-offset: 3px;
+}
+
+@media (max-width: 600px) {
+    .playback-progress {
+        padding: 8px 12px;
+    }
+
+    #playback-progress {
+        height: 32px;
+    }
+}

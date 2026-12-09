@@ -59,6 +59,26 @@
             <div class="vu-meter">VU RIGHT</div>
         </div>
 
+        <!-- PLAYBACK PROGRESS -->
+        <div class="playback-progress">
+
+            <div class="playback-times">
+                <span id="elapsed-time">0:00</span>
+                <span id="total-time">0:00</span>
+            </div>
+
+            <input
+                id="playback-progress"
+                type="range"
+                min="0"
+                max="1"
+                value="0"
+                step="1"
+                aria-label="Playback position"
+                disabled>
+
+        </div>
+
         <!-- PLAYBACK CONTROLS -->
         <div class="transport-controls">
 
