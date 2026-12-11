@@ -102,6 +102,99 @@ class McPlayerMPDClient:
         enabled = status.get("repeat") == "1"
         self.set_repeat(not enabled)
 
+    @staticmethod
+    def _queue_metadata_text(value, fallback: str = "") -> str:
+        """Normalize MPD metadata into a displayable string."""
+        if isinstance(value, list):
+            value = "; ".join(
+                str(item).strip()
+                for item in value
+                if item is not None and str(item).strip()
+            )
+
+        if value is None:
+            return fallback
+
+        return str(value).strip() or fallback
+
+    def get_queue(self) -> list[dict]:
+        """Return structured metadata for the current MPD queue."""
+        queue = []
+
+        for track in self.client.playlistinfo():
+            file = track.get("file", "")
+
+            queue.append({
+                "id": int(track["id"]),
+                "position": int(track["pos"]),
+                "title": self._queue_metadata_text(
+                    track.get("title"),
+                    file.rsplit("/", 1)[-1],
+                ),
+                "artist": self._queue_metadata_text(
+                    track.get("artist"),
+                    "Unknown Artist",
+                ),
+                "album": self._queue_metadata_text(
+                    track.get("album"),
+                    "Unknown Album",
+                ),
+                "duration": float(
+                    track.get("duration") or track.get("time") or 0
+                ),
+                "file": file,
+            })
+
+        return queue
+
+    def get_queue_status(self) -> dict:
+        """Return MPD queue version and current track information."""
+        status = self.client.status()
+
+        return {
+            "version": int(status["playlist"]),
+            "length": int(status["playlistlength"]),
+            "current_id": (
+                int(status["songid"])
+                if "songid" in status
+                else None
+            ),
+            "state": status.get("state", "unknown"),
+        }
+
+    def get_queue_snapshot(
+        self,
+        known_version: int | None = None,
+    ) -> dict:
+        """Return queue status and metadata when the queue changes."""
+        for _ in range(3):
+            before = self.get_queue_status()
+
+            if known_version == before["version"]:
+                return {
+                    "queue_status": before,
+                    "changed": False,
+                    "queue": None,
+                }
+
+            queue = self.get_queue()
+            after = self.get_queue_status()
+
+            if (
+                before["version"] == after["version"]
+                and before["length"] == after["length"]
+                and len(queue) == after["length"]
+            ):
+                return {
+                    "queue_status": after,
+                    "changed": True,
+                    "queue": queue,
+                }
+
+        raise RuntimeError(
+            "Playback queue changed during retrieval. Please retry."
+        )
+
     def clear(self) -> None:
         """Clear the current MPD playlist."""
         self.client.clear()

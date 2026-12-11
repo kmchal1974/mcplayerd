@@ -22,6 +22,9 @@ switch ($action) {
     case "playindex":
     case "remove_index":
     case "move_index":
+    case "get_queue":
+    case "get_queue_status":
+    case "get_queue_snapshot":
     case "list_saved_playlists":
     case "load_saved_playlist":
     case "save_new_playlist":
@@ -127,6 +130,33 @@ switch ($action) {
             $requestData["value"] =
                 ($value === 'true' || $value === '1' || $value === 'on');
         }
+        if (
+            $action === "get_queue_snapshot" &&
+            array_key_exists("known_version", $_POST)
+        ) {
+            $rawVersion = $_POST["known_version"];
+
+            $knownVersion = is_string($rawVersion)
+                ? filter_var(
+                    $rawVersion,
+                    FILTER_VALIDATE_INT,
+                    ["options" => ["min_range" => 0]]
+                )
+                : false;
+
+            if ($knownVersion === false) {
+                socket_close($socket);
+                http_response_code(400);
+                echo json_encode([
+                    "success" => false,
+                    "error" => "Invalid queue version"
+                ]);
+                exit;
+            }
+
+            $requestData["known_version"] = $knownVersion;
+        }
+
         $request = json_encode($requestData);
 
         socket_write(
@@ -167,6 +197,35 @@ switch ($action) {
                 "success" => false,
                 "error" => $mcplayerResponse['error']
                     ?? "McPlayerD player command failed"
+            ]);
+            exit;
+        }
+
+        if ($action === "get_queue") {
+            echo json_encode([
+                "success" => true,
+                "action" => $action,
+                "queue" => $mcplayerResponse['queue']
+            ]);
+            exit;
+        }
+
+        if ($action === "get_queue_status") {
+            echo json_encode([
+                "success" => true,
+                "action" => $action,
+                "queue_status" => $mcplayerResponse['queue_status']
+            ]);
+            exit;
+        }
+
+        if ($action === "get_queue_snapshot") {
+            echo json_encode([
+                "success" => true,
+                "action" => $action,
+                "queue_status" => $mcplayerResponse['queue_status'],
+                "changed" => $mcplayerResponse['changed'],
+                "queue" => $mcplayerResponse['queue']
             ]);
             exit;
         }

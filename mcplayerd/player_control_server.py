@@ -38,6 +38,9 @@ class PlayerControlServer:
             "clear",
             "playindex",
             "remove_index",
+            "get_queue",
+            "get_queue_status",
+            "get_queue_snapshot",
             "move_index",
             "list_artists",
             "list_albums",
@@ -65,6 +68,33 @@ class PlayerControlServer:
 
         try:
             mpd.connect()
+
+            if action == "get_queue":
+                return {
+                    "ok": True,
+                    "action": action,
+                    "queue": mpd.get_queue(),
+                }
+
+            if action == "get_queue_status":
+                return {
+                    "ok": True,
+                    "action": action,
+                    "queue_status": mpd.get_queue_status(),
+                }
+
+            if action == "get_queue_snapshot":
+                known_version = request.get("known_version")
+
+                if known_version is not None:
+                    if type(known_version) is not int or known_version < 0:
+                        raise ValueError("Invalid queue version")
+
+                return {
+                    "ok": True,
+                    "action": action,
+                    **mpd.get_queue_snapshot(known_version),
+                }
 
             if action == "list_saved_playlists":
                 return {
