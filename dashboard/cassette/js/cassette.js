@@ -21,6 +21,35 @@ document.addEventListener("DOMContentLoaded", () => {
     const progressSlider = document.getElementById("playback-progress");
     const elapsedTime = document.getElementById("elapsed-time");
     const totalTime = document.getElementById("total-time");
+    // Main Management Navigation
+    const mainTabs = document.querySelectorAll(".main-tabs button[data-panel]");
+    const managementPanels = document.querySelectorAll(".management-panel");
+
+    // Playback Queue
+    const queueBrowser = document.getElementById("queue-browser");
+    const queueSummary = document.getElementById("queue-summary");
+
+    let lastQueueSignature = null;
+    let lastQueueTrackIndex = null;
+
+    mainTabs.forEach(button => {
+        button.addEventListener("click", () => {
+            const targetPanel = document.getElementById(
+                button.dataset.panel + "-panel"
+            );
+
+            if (!targetPanel) return;
+
+            managementPanels.forEach(panel => {
+                panel.hidden = panel !== targetPanel;
+            });
+
+            mainTabs.forEach(tab => {
+                tab.classList.toggle("active", tab === button);
+            });
+        });
+    });
+
 
     const previewMode = window.location.pathname.endsWith("preview.html");
 
@@ -86,6 +115,60 @@ document.addEventListener("DOMContentLoaded", () => {
         );
     }
 
+    function updateQueueDisplay(data) {
+        if (!queueBrowser || !queueSummary) return;
+        if (!Array.isArray(data.playlist)) return;
+
+        const queue = data.playlist;
+        const currentIndex = data.current_track_index;
+        const signature = JSON.stringify(queue);
+
+        if (
+            signature === lastQueueSignature &&
+            currentIndex === lastQueueTrackIndex
+        ) {
+            return;
+        }
+
+        lastQueueSignature = signature;
+        lastQueueTrackIndex = currentIndex;
+
+        queueSummary.textContent =
+            `${queue.length} ${queue.length === 1 ? "track" : "tracks"}`;
+
+        queueBrowser.replaceChildren();
+
+        if (queue.length === 0) {
+            queueBrowser.textContent = "The playback queue is empty.";
+            return;
+        }
+
+        const fragment = document.createDocumentFragment();
+
+        queue.forEach((track, index) => {
+            const row = document.createElement("div");
+            row.className = "queue-row";
+
+            row.classList.toggle(
+                "current-track",
+                index === currentIndex
+            );
+
+            const number = document.createElement("span");
+            number.className = "queue-track-number";
+            number.textContent = index + 1;
+
+            const title = document.createElement("span");
+            title.className = "queue-track-title";
+            title.textContent = track;
+
+            row.append(number, title);
+            fragment.appendChild(row);
+        });
+
+        queueBrowser.appendChild(fragment);
+    }
+
     async function refreshStatus() {
         if (previewMode) return;
 
@@ -108,6 +191,7 @@ document.addEventListener("DOMContentLoaded", () => {
             isPlaying = data.state === "playing";
             updatePlaybackDisplay();
             updatePlaybackProgress(data);
+            updateQueueDisplay(data);
 
             songTitle.textContent = data.song || "Nothing Playing";
             artistName.textContent = data.artist || "";

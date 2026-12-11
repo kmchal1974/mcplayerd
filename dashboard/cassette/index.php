@@ -95,17 +95,19 @@
     <section class="management-console">
 
         <nav class="main-tabs">
-            <button>Music</button>
-            <button>Queue</button>
-            <button>Playlists</button>
-            <button>Bluetooth</button>
-            <button>Network</button>
-            <button>Setup</button>
-            <button>System</button>
+            <button type="button" data-panel="music" class="active">Music</button>
+            <button type="button" data-panel="queue">Queue</button>
+            <button type="button" data-panel="playlists">Playlists</button>
+            <button type="button" data-panel="bluetooth">Bluetooth</button>
+            <button type="button" data-panel="network">Network</button>
+            <button type="button" data-panel="setup">Setup</button>
+            <button type="button" data-panel="system">System</button>
         </nav>
 
-        <div class="tab-content">
-            <h2>Music Library</h2>
+        <div id="music-panel" class="management-panel">
+
+            <div class="tab-content">
+                <h2>Music Library</h2>
 
             <nav class="music-tabs">
                 <button id="folders-tab" type="button">Folders</button>
@@ -133,6 +135,26 @@
         <div id="music-browser" class="music-browser">
             Select Artists to browse your music library.
         </div>
+
+        </div><!-- End Music Panel -->
+
+        <!-- QUEUE PANEL -->
+        <div id="queue-panel" class="management-panel" hidden>
+
+            <div class="tab-content">
+                <h2>Playback Queue</h2>
+
+                <div id="queue-summary" class="queue-summary">
+                    0 tracks
+                </div>
+            </div>
+
+            <div id="queue-browser" class="queue-browser">
+                Loading playback queue...
+            </div>
+
+        </div><!-- End Queue Panel -->
+
     </section>
 
 </main>

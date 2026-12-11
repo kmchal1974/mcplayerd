@@ -578,3 +578,73 @@ button {
         height: 32px;
     }
 }
+
+/* =========================================================
+   Management Navigation and Playback Queue
+   ========================================================= */
+
+.management-panel[hidden] {
+    display: none !important;
+}
+
+.main-tabs button.active {
+    color: var(--accent, #e7a843);
+    border-color: var(--accent, #e7a843);
+}
+
+.queue-summary {
+    color: var(--muted, #999);
+    font-size: 14px;
+    margin-top: 8px;
+}
+
+.queue-browser {
+    padding: 12px;
+}
+
+.queue-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 10px;
+    border-bottom: 1px solid #444;
+}
+
+.queue-track-number {
+    flex-shrink: 0;
+    min-width: 32px;
+    color: var(--muted, #999);
+    font-variant-numeric: tabular-nums;
+}
+
+.queue-track-title {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.queue-row.current-track {
+    background: rgba(231, 168, 67, 0.12);
+    border-left: 3px solid var(--accent, #e7a843);
+    color: var(--accent, #e7a843);
+}
+
+.queue-row.current-track .queue-track-number {
+    color: var(--accent, #e7a843);
+}
+
+@media (max-width: 600px) {
+    .queue-browser {
+        padding: 6px;
+    }
+
+    .queue-row {
+        gap: 8px;
+        padding: 12px 8px;
+        font-size: 14px;
+    }
+
+    .queue-track-number {
+        min-width: 26px;
+    }
+}
